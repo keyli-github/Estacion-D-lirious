@@ -1,4 +1,4 @@
-# Estacion D'lirious
+# Estación D’delirious
 
 Catálogo de ramos eternos de satén en Trujillo y panel privado para administrar productos, contactos y movimientos financieros. Las reservas se coordinan por WhatsApp con al menos tres días de anticipación y un adelanto del 50 %.
 

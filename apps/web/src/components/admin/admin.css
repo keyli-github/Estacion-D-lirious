@@ -4,8 +4,8 @@
 .admin-shell{min-height:100dvh;display:grid;grid-template-columns:242px minmax(0,1fr)}
 .admin-sidebar{position:sticky;top:0;height:100dvh;background:var(--a-panel);border-right:1px solid var(--a-border);padding:23px 14px 17px;display:flex;flex-direction:column;z-index:12}
 .admin-brand{display:inline-flex;align-items:center;gap:10px;text-align:left;color:#32221b;line-height:1.12}
-.admin-brand img{width:42px;height:42px;object-fit:contain}
-.admin-brand strong{display:block;font-family:var(--title);font-weight:700;font-size:20px;white-space:nowrap}
+.admin-brand img{width:42px;height:42px;object-fit:contain;flex-shrink:0}
+.admin-brand strong{display:block;font-family:var(--title);font-weight:700;font-size:20px;text-wrap:balance}
 .admin-brand small{display:block;font-size:11px;color:var(--a-muted);margin-top:4px}
 .sidebar-heading{display:flex;justify-content:space-between;align-items:center;margin:0 4px 34px}
 .sidebar-dismiss{display:none!important}

@@ -17,7 +17,8 @@ test('SQL reinstalable, roles, publicación, ventas, adjuntos y auditoría',asyn
   const socialMigration=await readFile('supabase/migrations/202612080003_social_channels.sql','utf8');
   const movementMigration=await readFile('supabase/migrations/202612080004_movement_forms.sql','utf8');
   const brandMigration=await readFile('supabase/migrations/202612080005_brand_name.sql','utf8');
-  assert.equal(sql,[initial,stockMigration,socialMigration,movementMigration,brandMigration].join('\n'));
+  const restoredBrandMigration=await readFile('supabase/migrations/202612080006_restore_brand_name.sql','utf8');
+  assert.equal(sql,[initial,stockMigration,socialMigration,movementMigration,brandMigration,restoredBrandMigration].join('\n'));
   const db=new PGlite({extensions:{pg_trgm}});
   try {
     await db.exec(`
@@ -33,18 +34,18 @@ test('SQL reinstalable, roles, publicación, ventas, adjuntos y auditoría',asyn
       grant select on storage.objects to anon,authenticated;
     `);
     await db.exec(sql);
-    assert.match(String((await db.query('select whatsapp_message from public.business_settings')).rows[0].whatsapp_message),/Estacion D'lirious/);
+    assert.match(String((await db.query('select whatsapp_message from public.business_settings')).rows[0].whatsapp_message),/Estación D’delirious/);
     await db.exec(`
       insert into auth.users values ('${admin}'),('${guest}');
       insert into public.profiles(id,role) values ('${admin}','admin'),('${guest}','viewer');
       insert into public.products(id,name,price,image_path,published,sort_order) values
         ('${published}','Visible',85,'seed/kioto.webp',true,0),('${hidden}','Oculto',90,'seed/abril.webp',false,1);
       insert into storage.objects(bucket_id,name) values('receipts','${sale}/${receipt}');
-      update public.business_settings set city='Laredo',tiktok='https://www.tiktok.com/@estacion',whatsapp_message='Hola, Estación D’delirious. Quiero coordinar la entrega.';
+      update public.business_settings set city='Laredo',tiktok='https://www.tiktok.com/@estacion',whatsapp_message='Hola, Estacion D''lirious. Quiero coordinar la entrega.';
     `);
     await db.exec(sql);
     assert.equal((await db.query('select city from public.business_settings')).rows[0].city,'Laredo');
-    assert.equal((await db.query('select whatsapp_message from public.business_settings')).rows[0].whatsapp_message,"Hola, Estacion D'lirious. Quiero coordinar la entrega.");
+    assert.equal((await db.query('select whatsapp_message from public.business_settings')).rows[0].whatsapp_message,'Hola, Estación D’delirious. Quiero coordinar la entrega.');
     assert.equal(Number((await db.query('select count(*) as n from public.financial_categories')).rows[0].n),15);
     assert.equal(Number((await db.query('select count(*) as n from public.financial_transactions')).rows[0].n),0);
     await db.exec('set role anon');

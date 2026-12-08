@@ -19,9 +19,9 @@ test.beforeAll(async()=>{await mkdir(screenshots,{recursive:true});});
 test('landing, carrusel, navegación, enlaces y diseño adaptable',async({page,isMobile})=>{
   await page.goto('/');
   await expect(page.getByRole('heading',{name:/Hola, viajero/})).toBeVisible();
-  await expect(page.locator('.site-header .brand span')).toHaveText("Estacion D'lirious");
-  await expect(page.locator('.footer-brand span')).toHaveText("Estacion D'lirious");
-  await expect(page).toHaveTitle(/Estacion D'lirious/);
+  await expect(page.locator('.site-header .brand span')).toHaveText('Estación D’delirious');
+  await expect(page.locator('.footer-brand span')).toHaveText('Estación D’delirious');
+  await expect(page).toHaveTitle(/Estación D’delirious/);
   if(isMobile)await expect(page.locator('.hero-inner')).toHaveCSS('text-align','center');
   await expect(page.getByRole('heading',{name:'Elige tu destino'})).toBeAttached();
   await page.evaluate(()=>document.fonts.ready);
@@ -49,7 +49,7 @@ test('landing, carrusel, navegación, enlaces y diseño adaptable',async({page,i
   const href=await first.getAttribute('href');
   expect(href).toContain('https://wa.me/');
   expect(new URL(href!).searchParams.get('text')).toMatch(/Kioto en flor/);
-  expect(new URL(href!).searchParams.get('text')).toContain("Estacion D'lirious");
+  expect(new URL(href!).searchParams.get('text')).toContain('Estación D’delirious');
   await page.getByRole('link',{name:'Elegir mi ramo'}).click();
   await expect(page).toHaveURL(/#ramos$/);
   const carousel=page.getByRole('region',{name:'Carrusel de ramos'});

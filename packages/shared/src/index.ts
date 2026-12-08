@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { BusinessSettings, Dashboard, Category, PaymentMethod, Totals, Transaction } from '@estacion/types';
 
-export const brand = "Estacion D'lirious";
+export const brand = 'Estación D’delirious';
+export const withCurrentBrand = (message: string) => message.replace(/\bEstaci[oó]n D['’](?:de)?lirious\b/gi, brand);
 export const timezone = 'America/Lima';
 export const currency = 'PEN';
 export const pageSize = 12;

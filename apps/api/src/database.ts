@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { createClient } from '@supabase/supabase-js';
+import { withCurrentBrand } from '@estacion/shared';
 import type { BusinessSettings, Product, Transaction, TransactionFilters } from '@estacion/types';
 
 export interface ProductRow { id:string; name:string; price:number; stock:number|null; image_path:string; published:boolean; sort_order:number }
@@ -17,7 +18,7 @@ export function mapProduct(row:ProductRow):Product {
   return { id:row.id,name:row.name,price:Number(row.price),stock:row.stock,imagePath:row.image_path,imageUrl:'/media/products/'+row.id+'?v='+encodeURIComponent(row.image_path.split('/').at(-1) ?? ''),published:row.published,sortOrder:row.sort_order };
 }
 export function mapSettings(row:SettingsRow): BusinessSettings {
-  return {phone:row.phone,whatsapp:row.whatsapp,instagram:row.instagram,tiktok:row.tiktok,city:row.city,address:row.address,whatsappMessage:row.whatsapp_message};
+  return {phone:row.phone,whatsapp:row.whatsapp,instagram:row.instagram,tiktok:row.tiktok,city:row.city,address:row.address,whatsappMessage:withCurrentBrand(row.whatsapp_message)};
 }
 export function mapTransaction(row:TransactionRow):Transaction {
   const raw = row.transaction_attachments;

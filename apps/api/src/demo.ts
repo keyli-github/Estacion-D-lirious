@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import type { BusinessSettings, Category, PaymentMethod, Product, Transaction } from '@estacion/types';
-import { brand, categoryNames, defaultSettings, demoProducts, localDate, methodNames, offsetDate } from '@estacion/shared';
+import { categoryNames, defaultSettings, demoProducts, localDate, methodNames, offsetDate, withCurrentBrand } from '@estacion/shared';
 
 export interface DemoState {
   products: Product[];
@@ -42,7 +42,7 @@ export class DemoStore {
     mkdirSync(directory,{recursive:true});
     this.state = existsSync(this.file) ? JSON.parse(readFileSync(this.file,'utf8')) as DemoState : initialState();
     this.state.settings.tiktok ??= '';
-    this.state.settings.whatsappMessage=this.state.settings.whatsappMessage.replace(/Estaci[oó]n D['’]delirious/gi,brand);
+    this.state.settings.whatsappMessage=withCurrentBrand(this.state.settings.whatsappMessage);
     for(const movement of this.state.transactions)movement.unitPrice ??= null;
     if (!existsSync(this.file)) this.edit(()=>undefined);
   }
