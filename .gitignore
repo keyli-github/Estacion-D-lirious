@@ -1,0 +1,14 @@
+node_modules/
+.cache/
+.next/
+dist/
+*.tsbuildinfo
+.env
+.env.local
+.env.production
+playwright-report/
+test-results/
+apps/api/.demo/
+artifacts/*.zip
+*.log
+.pnpm-store/

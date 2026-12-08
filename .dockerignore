@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.next
+**/.env
+**/.env.*
+**/.demo
+.cache
+artifacts
+docs
+playwright-report
+test-results
+.git

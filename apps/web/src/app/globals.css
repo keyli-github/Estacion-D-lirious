@@ -1,0 +1,10 @@
+@import 'tailwindcss';
+:root{--wine:#700d25;--olive:#303319;--ivory:#fff5e9;--petal:#f3cfc2;--gold:#c49a62;--coffee:#38251f;--title:'Cormorant Garamond',Georgia,serif;--body:'DM Sans',Arial,sans-serif}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--ivory);color:var(--coffee);font-family:var(--body);-webkit-font-smoothing:antialiased}
+button,a,input,select,textarea{outline-offset:4px}
+button:not(:disabled){cursor:pointer}
+button:disabled{cursor:not-allowed}
+:focus-visible{outline:2px solid currentColor}
+::selection{background:var(--petal);color:var(--wine)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}

@@ -1,0 +1,30 @@
+{
+  "name": "estacion-delirious",
+  "private": true,
+  "packageManager": "pnpm@11.17.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @estacion/shared build && pnpm --parallel --filter @estacion/api --filter @estacion/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "test": "pnpm --filter @estacion/shared build && pnpm --filter @estacion/api build && node --experimental-strip-types --test tests/finance.test.ts tests/database.test.ts tests/api.test.ts",
+    "test:e2e": "playwright test",
+    "seed:products": "pnpm --filter @estacion/shared build && node --experimental-strip-types --env-file=apps/api/.env scripts/seed-products.ts",
+    "verify": "pnpm build && pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "@types/node": "^22.19.0",
+    "eslint": "^9.39.0",
+    "eslint-config-next": "^16.2.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.56.0",
+    "@supabase/supabase-js": "^2.98.0",
+    "@estacion/shared": "workspace:*",
+    "@electric-sql/pglite": "^0.5.16"
+  },
+  "type": "module"
+}
