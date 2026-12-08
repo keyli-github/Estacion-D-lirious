@@ -1,4 +1,4 @@
-# Estación D’delirious
+# Estacion D'lirious
 
 Catálogo de ramos eternos de satén en Trujillo y panel privado para administrar productos, contactos y movimientos financieros. Las reservas se coordinan por WhatsApp con al menos tres días de anticipación y un adelanto del 50 %.
 
@@ -25,12 +25,14 @@ pnpm dev
 4. Para publicar los seis ramos de muestra con sus fotos, ejecuta `pnpm seed:products`. El comando carga los WebP y conserva los ramos existentes. `supabase/seed.sql` es una alternativa si ya cargaste las imágenes bajo las rutas `seed/*.webp`.
 5. Reinicia `pnpm dev`, entra en `/admin` y completa **Contacto y redes**. Verifica que el catálogo y el enlace de una tarjeta usen el nombre, el precio y el WhatsApp actuales.
 
+Edita el stock en **Ramos del carrusel**. Dejar el campo vacío muestra «Stock por confirmar» y guardar cero muestra «Agotado». La landing solicita un catálogo actualizado cuando recibe un aviso de Supabase Realtime. Si ya aplicaste la migración inicial, aplica las migraciones pendientes antes de actualizar la API.
+
 | Archivo | Variables |
 | --- | --- |
 | `apps/api/.env` | `DEMO_MODE=false`, `PORT`, `FRONTEND_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `APP_TIMEZONE=America/Lima`, `APP_CURRENCY=PEN` |
 | `apps/web/.env.local` | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL` |
 
-La clave `service_role` solo va en la API y en la terminal que ejecuta la carga autorizada de productos. Para la clave pública, usa la clave anon de tu proyecto. Las fotos de ramos se guardan en `products` y se sirven al público desde la API únicamente mientras el ramo está publicado. El bucket `branding` admite lectura pública. El bucket `receipts` es privado y el panel sirve sus archivos con una sesión validada. La interfaz acepta archivos de hasta 4 MB y transforma las fotos del catálogo a WebP.
+Usa la clave pública publishable o anon en las variables que terminan en `ANON_KEY`. Configura la clave privada secret o `service_role` en `SUPABASE_SERVICE_ROLE_KEY`, que solo usa la API y la carga de productos. Las fotos de ramos se guardan en `products` y se sirven al público desde la API únicamente mientras el ramo está publicado. El bucket `branding` admite lectura pública. El bucket `receipts` es privado y el panel sirve sus archivos con una sesión validada. La interfaz acepta archivos de hasta 4 MB y transforma las fotos del catálogo a WebP.
 
 ### Crear el primer administrador
 

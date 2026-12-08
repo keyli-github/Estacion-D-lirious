@@ -24,7 +24,7 @@ export async function proxy(request:NextRequest) {
       for(const {name,value,options} of values) response.cookies.set(name,value,options);
     },
   }});
-  const {data}=await supabase.auth.getUser();
-  return privatePage&&!data.user?loginRedirect():response;
+  const {data}=await supabase.auth.getClaims();
+  return privatePage&&data?.claims.role!=='authenticated'?loginRedirect():response;
 }
-export const config={matcher:['/admin/:path*','/service/:path*']};
+export const config={matcher:['/admin/:path*']};

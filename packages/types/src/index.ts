@@ -2,6 +2,7 @@ export interface Product {
   id: string;
   name: string;
   price: number;
+  stock: number | null;
   imagePath: string;
   imageUrl: string;
   published: boolean;
@@ -10,8 +11,8 @@ export interface Product {
 export interface BusinessSettings {
   phone: string;
   whatsapp: string;
-  facebook: string;
   instagram: string;
+  tiktok: string;
   city: string;
   address: string;
   whatsappMessage: string;
@@ -33,9 +34,10 @@ export interface Transaction {
   amount: number;
   categoryId: string;
   description: string;
-  paymentId: string;
+  paymentId: string | null;
   productId: string | null;
   quantity: number | null;
+  unitPrice: number | null;
   notes: string;
   attachment: Attachment | null;
 }

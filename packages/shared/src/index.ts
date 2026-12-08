@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { BusinessSettings, Dashboard, Category, PaymentMethod, Totals, Transaction } from '@estacion/types';
 
-export const brand = 'Estación D’delirious';
+export const brand = "Estacion D'lirious";
 export const timezone = 'America/Lima';
 export const currency = 'PEN';
 export const pageSize = 12;
@@ -13,11 +13,12 @@ const url = (domain: string) => z.string().trim().max(300).refine(value => {
     return parsed.protocol === 'https:' && !parsed.username && !parsed.password && (parsed.hostname === domain || parsed.hostname.endsWith('.' + domain));
   } catch { return false; }
 }, 'Ingresa un enlace HTTPS válido.');
-const amount = z.number().positive('Ingresa un importe mayor a cero.').max(9999999999.99).refine(n => Math.abs(n - Math.round(n * 100) / 100) < 0.000000001, 'Usa hasta dos decimales.');
+export const maxAmount = 9999999999.99;
+const amount = z.number().positive('Ingresa un importe mayor a cero.').max(maxAmount).refine(n => Math.abs(n - Math.round(n * 100) / 100) < 0.000000001, 'Usa hasta dos decimales.');
 export const settingsSchema = z.object({
   phone: z.string().trim().max(30).refine(v => !v || (/^\+?[\d ()-]+$/.test(v) && /^\d{6,15}$/.test(v.replace(/\D/g, ''))), 'Ingresa de 6 a 15 dígitos.'),
   whatsapp: z.string().trim().max(25).refine(v => !v || /^\+?[1-9]\d{7,14}$/.test(v), 'Ingresa el código de país y el número, sin espacios.'),
-  facebook: url('facebook.com'), instagram: url('instagram.com'),
+  instagram: url('instagram.com'), tiktok: url('tiktok.com'),
   city: z.string().trim().min(2, 'Ingresa la ciudad.').max(100),
   address: z.string().trim().max(200),
   whatsappMessage: z.string().trim().min(3, 'Ingresa un mensaje.').max(800),
@@ -25,21 +26,40 @@ export const settingsSchema = z.object({
 export const productSchema = z.object({
   name: z.string().trim().min(2, 'Ingresa el nombre del ramo.').max(100),
   price: amount,
+  stock: z.number().int('El stock se mide en unidades enteras.').min(0,'El stock no puede ser negativo.').max(999999).nullable().optional(),
   published: z.boolean(),
 });
 export const transactionSchema = z.object({
   type: z.enum(['income', 'expense']),
   date: z.iso.date(),
-  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Ingresa una hora válida.'),
-  amount,
+  amount: amount.nullable().optional(),
   categoryId: id,
-  description: z.string().trim().min(2, 'Ingresa una descripción.').max(250),
-  paymentId: id,
-  productId: id.nullable(),
-  quantity: z.number().int().positive().max(999999).nullable(),
-  notes: z.string().trim().max(1500),
+  description: z.string().trim().max(250).optional(),
+  paymentId: id.nullable().optional(),
+  productId: id.nullable().optional(),
+  quantity: z.number().int().positive().max(999999).nullable().optional(),
+  notes: z.string().trim().max(1500).optional(),
+  pricing: z.enum(['catalog','manual']).optional(),
+  expectedUnitPrice: amount.optional(),
   removeAttachment: z.boolean().optional(),
+}).superRefine((input,ctx)=>{
+  const catalog=input.type==='income'&&input.pricing==='catalog';
+  const description=input.description??'';
+  if(input.type==='income'&&!input.paymentId)ctx.addIssue({code:'custom',path:['paymentId'],message:'Selecciona un método de pago.'});
+  if(catalog){
+    if(!input.productId)ctx.addIssue({code:'custom',path:['productId'],message:'Selecciona el ramo vendido.'});
+    if(!input.quantity)ctx.addIssue({code:'custom',path:['quantity'],message:'Ingresa la cantidad vendida.'});
+  }else{
+    if(input.pricing==='catalog')ctx.addIssue({code:'custom',path:['pricing'],message:'Ingresa el importe del gasto.'});
+    if(input.amount==null)ctx.addIssue({code:'custom',path:['amount'],message:'Ingresa un importe mayor a cero.'});
+    if(description.length<2)ctx.addIssue({code:'custom',path:['description'],message:'Ingresa una descripción.'});
+  }
+  if(catalog&&description.length===1)ctx.addIssue({code:'custom',path:['description'],message:'Ingresa al menos dos caracteres.'});
 });
+export const bouquetSalesCategory = 'Venta de ramos';
+export function saleTotal(unitPrice:number,quantity:number) {
+  return Math.round(unitPrice*100)*quantity/100;
+}
 export type ProductInput = z.infer<typeof productSchema>;
 export type TransactionInput = z.infer<typeof transactionSchema>;
 export const filtersSchema = z.object({
@@ -60,8 +80,8 @@ export const demoProducts = [
   { key: 'anden', name: 'Andén 11:11', price: 100 },
 ];
 export const defaultSettings: BusinessSettings = {
-  phone: '', whatsapp: '', facebook: '', instagram: '', city: 'Trujillo', address: '',
-  whatsappMessage: '¡Hola, Estación D’delirious! Quisiera consultar por un ramo y las opciones de entrega.',
+  phone: '', whatsapp: '', instagram: '', tiktok: '', city: 'Trujillo', address: '',
+  whatsappMessage: `¡Hola, ${brand}! Quisiera consultar por un ramo y las opciones de entrega.`,
 };
 export const categoryNames = {
   income: ['Venta de ramos','Pedidos personalizados','Adelantos','Saldos cobrados','Otros ingresos'],
@@ -97,7 +117,7 @@ export function totals(items: Pick<Transaction,'amount'|'type'>[]): Totals {
   return {income:income/100, expense:expense/100, net:(income-expense)/100, count:items.length};
 }
 export function summarize(
-  buckets: { date: string; type: Transaction['type']; categoryId: string; paymentId: string; amount: number; count: number }[],
+  buckets: { date: string; type: Transaction['type']; categoryId: string; paymentId: string | null; amount: number; count: number }[],
   categories: Category[], methods: PaymentMethod[], recent: Transaction[], from: string, to: string, priorIncome: number,
 ): Dashboard {
   const summary = totals(buckets);
@@ -111,7 +131,7 @@ export function summarize(
     byDate.set(entry.date, date);
     const map = entry.type === 'income' ? byMethod : byCategory;
     const key = entry.type === 'income' ? entry.paymentId : entry.categoryId;
-    map.set(key,(map.get(key) ?? 0) + value);
+    if(key)map.set(key,(map.get(key) ?? 0) + value);
   }
   const length = daysBetween(from,to) + 1;
   const step = length <= 45 ? 1 : Math.ceil(length / 30);

@@ -98,8 +98,8 @@ export function DashboardPage() {
   </>;
 }
 function DashboardResults({range}:{range:Range}) {
-  const {data,loading,error,refresh}=useQuery<Dashboard>('dashboard?'+new URLSearchParams(range));
+  const {data,loading,refreshing,error,refresh}=useQuery<Dashboard>('dashboard?'+new URLSearchParams(range));
   if(loading)return <Loading/>;
   if(error)return <Failure message={error} retry={refresh}/>;
-  return data?<DashboardBody data={data}/>:null;
+  return data?<div aria-busy={refreshing}><DashboardBody data={data}/></div>:null;
 }

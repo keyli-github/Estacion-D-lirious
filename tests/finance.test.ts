@@ -42,5 +42,7 @@ test('validación rechaza importes inválidos y enlaces de redes falsos',()=>{
   const input={type:'income',date:'2026-12-08',time:'13:00',amount:8.555,categoryId:id,paymentId:id,description:'Ramo',productId:null,quantity:null,notes:''};
   assert.equal(transactionSchema.safeParse(input).success,false);
   assert.equal(transactionSchema.safeParse({...input,amount:8.55}).success,true);
-  assert.equal(settingsSchema.safeParse({phone:'',whatsapp:'+51900000000',facebook:'https://facebook.com.example.org',instagram:'',city:'Trujillo',address:'',whatsappMessage:'Hola, viajero'}).success,false);
+  const settings={phone:'',whatsapp:'+51900000000',instagram:'https://www.instagram.com/estacion',tiktok:'https://www.tiktok.com/@estacion',city:'Trujillo',address:'',whatsappMessage:'Hola, viajero'};
+  assert.equal(settingsSchema.safeParse(settings).success,true);
+  assert.equal(settingsSchema.safeParse({...settings,tiktok:'https://tiktok.com.example.org'}).success,false);
 });

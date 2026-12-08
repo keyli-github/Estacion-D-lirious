@@ -34,9 +34,13 @@ class PublicController {
   @Get('health') health() { return {status:'ok',demo:!!this.shop.demo}; }
   @Get('catalog') catalog() { return this.shop.catalog(); }
   @Get('media/products/:id')
-  async photo(@Param('id') value:string,@Res() res:Response) {
-    const file = await this.shop.photo(parse(id,value));
-    res.setHeader('Cache-Control','no-store');
+  async photo(@Param('id') value:string,@Req() req:Request,@Res() res:Response) {
+    const {etag,file}=await this.shop.publicPhoto(parse(id,value),req.headers['if-none-match']);
+    res.set({'Cache-Control':'private, no-cache','ETag':etag});
+    if(!file) {
+      res.status(304).end();
+      return;
+    }
     res.type('image/webp').send(file);
   }
   @Post('demo/login') @HttpCode(200)

@@ -1,14 +1,14 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import sharp from 'sharp';
 import type { BusinessSettings, Category, PaymentMethod, Product, Transaction, TransactionFilters } from '@estacion/types';
-import { localDate, pageSize, priorPeriod, summarize, totals, type ProductInput, type TransactionInput } from '@estacion/shared';
-import { Database, mapProduct, mapSettings, mapTransaction, unwrap } from './database';
+import { bouquetSalesCategory, localDate, localTime, maxAmount, pageSize, priorPeriod, saleTotal, settingsSchema, summarize, totals, type ProductInput, type TransactionInput } from '@estacion/shared';
+import { catalogPriceChanged, Database, mapProduct, mapSettings, mapTransaction, settingsFields, unwrap, type ProductRow } from './database';
 import { demoCategories, demoMethods, DemoStore } from './demo';
 import { makeReport } from './reports';
 import type { UploadedMedia } from './app';
 
-type StatsRow = { date:string; type:Transaction['type']; categoryId:string; paymentId:string; amount:number; count:number };
+type StatsRow = { date:string; type:Transaction['type']; categoryId:string; paymentId:string|null; amount:number; count:number };
 const find = <T>(value:T|undefined|null):T => {
   if (!value) throw new NotFoundException('No se encontró el registro.');
   return value;
@@ -52,9 +52,9 @@ export class Shop {
       return;
     }
     const db = this.db!;
-    const {data,error} = await db.publicClient.auth.getUser(token);
-    if (error || !data.user) throw new UnauthorizedException('La sesión no es válida.');
-    const profile = await db.admin(token).from('profiles').select('role').eq('id',data.user.id).maybeSingle();
+    const {data,error} = await db.publicClient.auth.getClaims(token);
+    if (error || data?.claims.role!=='authenticated' || !data.claims.sub) throw new UnauthorizedException('La sesión no es válida.');
+    const profile = await db.admin(token).from('profiles').select('role').eq('id',data.claims.sub).maybeSingle();
     if (profile.error || profile.data?.role!=='admin') throw new ForbiddenException('Tu cuenta no tiene acceso administrativo.');
   }
   async catalog() {
@@ -62,9 +62,10 @@ export class Shop {
     return {products,settings,demo:!!this.demo};
   }
   async products(token?:string):Promise<Product[]> {
-    if (this.demo) return this.demo.current.products.filter(p=>token || p.published).sort((a,b)=>a.sortOrder-b.sortOrder).map(p=>token?p:{...p,imagePath:''});
+    if (this.demo) return this.demo.current.products.filter(p=>token || p.published).sort((a,b)=>a.sortOrder-b.sortOrder)
+      .map(p=>({...p,stock:p.stock??null,imagePath:token?p.imagePath:''}));
     const db = this.db!;
-    let query = (token ? db.admin(token) : db.publicClient).from('products').select('id,name,price,image_path,published,sort_order');
+    let query = (token ? db.admin(token) : db.publicClient).from('products').select('id,name,price,stock,image_path,published,sort_order');
     if (!token) query = query.eq('published',true);
     return unwrap(await query.order('sort_order').order('id')).map(row=>{
       const product=mapProduct(row);
@@ -72,13 +73,13 @@ export class Shop {
     });
   }
   async settings() {
-    if (this.demo) return this.demo.current.settings;
-    return mapSettings(unwrap(await this.db!.publicClient.from('business_settings').select('phone,whatsapp,facebook,instagram,city,address,whatsapp_message').eq('id',1).single()));
+    if (this.demo) return settingsSchema.parse(this.demo.current.settings);
+    return mapSettings(unwrap(await this.db!.publicClient.from('business_settings').select(settingsFields).eq('id',1).single()));
   }
   async saveSettings(token:string,input:BusinessSettings) {
     if (this.demo) return this.demo.edit(state=>state.settings={...input});
     const {whatsappMessage,...fields}=input;
-    return mapSettings(unwrap(await this.db!.admin(token).from('business_settings').update({...fields,whatsapp_message:whatsappMessage}).eq('id',1).select().single()));
+    return mapSettings(unwrap(await this.db!.admin(token).from('business_settings').update({...fields,whatsapp_message:whatsappMessage}).eq('id',1).select(settingsFields).single()));
   }
   private async put(bucket:'products'|'receipts',key:string,buffer:Buffer,contentType:string) {
     if (this.demo) {this.demo.put(key,buffer);return;}
@@ -98,40 +99,59 @@ export class Shop {
     const file = unwrap(await this.db!.storage.from(bucket).download(key));
     return Buffer.from(await file.arrayBuffer());
   }
-  async photo(id:string,token?:string) {
+  private async photoPath(id:string,token?:string) {
     if (this.demo) {
       const p=find(this.demo.current.products.find(p=>p.id===id&&(token||p.published)));
-      return this.read('products',p.imagePath);
+      return p.imagePath;
     }
     const client=token ? this.db!.admin(token) : this.db!.publicClient;
     let query=client.from('products').select('image_path').eq('id',id);
     if (!token) query=query.eq('published',true);
-    return this.read('products',unwrap(await query.single().overrideTypes<{image_path:string},{merge:false}>()).image_path);
+    return unwrap(await query.single().overrideTypes<{image_path:string},{merge:false}>()).image_path;
+  }
+  async photo(id:string,token:string) {
+    return this.read('products',await this.photoPath(id,token));
+  }
+  async publicPhoto(id:string,ifNoneMatch?:string) {
+    const path=await this.photoPath(id);
+    const etag='"'+createHash('sha256').update(id).update(':').update(path).digest('hex')+'"';
+    const cached=ifNoneMatch?.split(',').some(value=>{
+      const validator=value.trim().replace(/^W\//,'');
+      return validator==='*'||validator===etag;
+    });
+    return {etag,file:cached?null:await this.read('products',path)};
   }
   async saveProduct(token:string,id:string|undefined,input:ProductInput,file?:UploadedMedia) {
     if (!id && !file) throw new BadRequestException('Selecciona una fotografía del ramo.');
     const productId=id??randomUUID();
     const path=file ? productId+'/'+randomUUID()+'.webp' : null;
     if (path && file) await this.put('products',path,await safePhoto(file),'image/webp');
-    let old:string|null= null;
+    let saved:{oldPath:string|null;product:Product};
     try {
       if (this.demo) {
-        old=this.demo.edit(state=>{
+        saved=this.demo.edit(state=>{
           const current=id?find(state.products.find(p=>p.id===id)):undefined;
           const previous=current?.imagePath;
-          const product={id:productId,...input,sortOrder:current?.sortOrder??Math.max(-1,...state.products.map(p=>p.sortOrder))+1,
+          const stock=input.stock===undefined?current?.stock??null:input.stock;
+          const product={id:productId,...input,stock,sortOrder:current?.sortOrder??Math.max(-1,...state.products.map(p=>p.sortOrder))+1,
             imagePath:path??current!.imagePath,imageUrl:path?'/media/products/'+productId+'?v='+encodeURIComponent(path):current!.imageUrl};
           if (current) Object.assign(current,product);
           else state.products.push(product);
-          return path && previous!==path ? previous : undefined;
-        }) ?? null;
-      } else old=unwrap(await this.db!.admin(token).rpc('save_product',{p_id:productId,p_create:!id,p_name:input.name,p_price:input.price,p_published:input.published,p_path:path})).old_path;
+          return {oldPath:path&&previous!==path?previous??null:null,product};
+        });
+      } else {
+        const result=unwrap(await this.db!.admin(token).rpc('save_product',{
+          p_id:productId,p_create:!id,p_name:input.name,p_price:input.price,p_published:input.published,
+          p_path:path,p_stock:input.stock??null,p_set_stock:input.stock!==undefined,
+        })) as {old_path:string|null;product:ProductRow};
+        saved={oldPath:result.old_path,product:mapProduct(result.product)};
+      }
     } catch(error) {
       if (error instanceof BadRequestException || error instanceof ConflictException || error instanceof NotFoundException) await this.discard('products',path);
       throw error;
     }
-    await this.discard('products',old);
-    return {id:productId};
+    await this.discard('products',saved.oldPath);
+    return saved.product;
   }
   async removeProduct(token:string,id:string) {
     const old=this.demo ? this.demo.edit(state=>{
@@ -147,7 +167,10 @@ export class Shop {
       if (ids.length!==state.products.length || state.products.some(p=>!ids.includes(p.id))) throw new ConflictException('Actualiza la lista antes de reordenar.');
       for (const p of state.products) p.sortOrder=ids.indexOf(p.id);
     });
-    else unwrap(await this.db!.admin(token).rpc('reorder_products',{p_ids:ids}));
+    else {
+      const rows=unwrap(await this.db!.admin(token).rpc('reorder_catalog_products',{p_ids:ids})) as ProductRow[];
+      return rows.map(mapProduct);
+    }
     return this.products(token);
   }
   private async taxonomy(token:string) {
@@ -158,7 +181,7 @@ export class Shop {
   }
   async options(token:string) {
     const [taxonomy,products]=await Promise.all([this.taxonomy(token),this.products(token)]);
-    return {...taxonomy,products:products.map(({id,name})=>({id,name}))};
+    return {...taxonomy,products:products.map(({id,name,price})=>({id,name,price}))};
   }
   private async page(token:string,filters:TransactionFilters,skip:number,limit:number) {
     if (this.demo) {
@@ -176,6 +199,7 @@ export class Shop {
     return {...result,page,pageSize,today:summary};
   }
   async saveTransaction(token:string,id:string|undefined,input:TransactionInput,file?:UploadedMedia) {
+    if(input.type==='expense'&&file)throw new BadRequestException('Los gastos se registran sin comprobante adjunto.');
     const transactionId=id??randomUUID();
     const receiptId=randomUUID();
     const path=file ? transactionId+'/'+receiptId : null;
@@ -186,11 +210,30 @@ export class Shop {
       if (this.demo) old=this.demo.edit(state=>{
         const existing=id ? find(state.transactions.find(t=>t.id===id)) : undefined;
         const category=demoCategories.find(c=>c.id===input.categoryId&&c.type===input.type);
-        if (!category||!demoMethods.some(m=>m.id===input.paymentId)||(input.productId&&!state.products.some(p=>p.id===input.productId))) throw new BadRequestException('Selecciona una categoría, un método y un ramo válidos.');
-        const {removeAttachment,...fields}=input;
+        const income=input.type==='income';
+        const product=income&&input.productId?find(state.products.find(p=>p.id===input.productId)):undefined;
+        if(!category||(income&&!demoMethods.some(m=>m.id===input.paymentId)))throw new BadRequestException('Selecciona una categoría y un método de pago válidos.');
+        let {amount,description=''}=input;
+        let unitPrice:number|null=null;
+        if(input.pricing==='catalog'){
+          if(!product||!input.quantity||category.name!==bouquetSalesCategory)throw new BadRequestException('Selecciona un ramo y su cantidad para calcular la venta.');
+          unitPrice=(existing?.productId===product.id?existing.unitPrice:null)??product.price;
+          if(input.expectedUnitPrice!==undefined&&input.expectedUnitPrice!==unitPrice)throw new ConflictException(catalogPriceChanged);
+          amount=saleTotal(unitPrice,input.quantity);
+          description||='Venta de '+product.name;
+        }else if(income&&!product&&existing?.productId===null&&existing.amount===amount&&existing.quantity===(input.quantity??null)){
+          unitPrice=existing.unitPrice;
+        }
+        if(amount==null||amount>maxAmount)throw new BadRequestException('El importe supera el máximo admitido.');
         const previous=existing?.attachment;
+        const removeAttachment=income&&input.removeAttachment;
         const attachment=file?{id:receiptId,name,mime:file.mimetype}:removeAttachment?null:previous??null;
-        const item={...fields,id:transactionId,attachment};
+        const historicalExpense=existing?.type==='expense'?existing:undefined;
+        const item:Transaction={id:transactionId,type:input.type,date:input.date,time:existing?.time??localTime(),
+          amount,categoryId:input.categoryId,description,unitPrice,notes:input.notes??'',attachment,
+          paymentId:(income?input.paymentId:historicalExpense?.paymentId)??null,
+          productId:(income?input.productId:historicalExpense?.productId)??null,
+          quantity:(income?input.quantity:historicalExpense?.quantity)??null};
         if (existing) Object.assign(existing,item);
         else state.transactions.unshift(item);
         return previous && (file||removeAttachment) ? transactionId+'/'+previous.id : null;

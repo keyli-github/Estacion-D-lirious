@@ -17,11 +17,21 @@ export function useQuery<T>(path:string) {
   const [version,setVersion]=useState(0);
   const key=path+'#'+version;
   const [state,setState]=useState<{key:string;data?:T;error?:string}>();
+  const pending=useRef<AbortController|null>(null);
   useEffect(()=>{
     const controller=new AbortController();
-    void getData<T>(path,{signal:controller.signal}).then(data=>setState({key,data})).catch(error=>{if(!controller.signal.aborted)setState({key,error:errorMessage(error)});});
+    pending.current=controller;
+    void getData<T>(path,{signal:controller.signal}).then(data=>{
+      if(!controller.signal.aborted)setState({key,data});
+    }).catch(error=>{
+      if(!controller.signal.aborted)setState(previous=>({key,data:previous?.data,error:errorMessage(error)}));
+    });
     return ()=>controller.abort();
   },[path,key]);
+  const update=useCallback((change:(data:T|undefined)=>T)=>{
+    pending.current?.abort();
+    setState(previous=>({key,data:change(previous?.data)}));
+  },[key]);
   const refresh=useCallback(()=>setVersion(v=>v+1),[]);
   useEffect(()=>{
     if (!path.startsWith('dashboard?')) return;
@@ -29,7 +39,13 @@ export function useQuery<T>(path:string) {
     window.addEventListener('storage',listener);
     return ()=>window.removeEventListener('storage',listener);
   },[path,refresh]);
-  return {data:state?.key===key?state.data:undefined,error:state?.key===key?state.error:undefined,loading:state?.key!==key,refresh};
+  return {
+    data:state?.data,
+    error:state?.key===key?state.error:undefined,
+    loading:state?.data===undefined&&state?.key!==key,
+    refreshing:state?.data!==undefined&&state.key!==key,
+    refresh,update,
+  };
 }
 export async function sendForm(path:string,method:string,data:unknown,file?:File) {
   const form=new FormData();

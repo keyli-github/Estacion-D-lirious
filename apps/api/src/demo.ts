@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import type { BusinessSettings, Category, PaymentMethod, Product, Transaction } from '@estacion/types';
-import { categoryNames, defaultSettings, demoProducts, localDate, methodNames, offsetDate } from '@estacion/shared';
+import { brand, categoryNames, defaultSettings, demoProducts, localDate, methodNames, offsetDate } from '@estacion/shared';
 
 export interface DemoState {
   products: Product[];
@@ -18,7 +18,7 @@ export const demoCategories: Category[] = [
 export const demoMethods: PaymentMethod[] = methodNames.map((name,index) => ({id:uid(3,index), name}));
 function initialState(): DemoState {
   const products = demoProducts.map((entry,index) => ({
-    id:uid(4,index),name:entry.name,price:entry.price,imagePath:'fixture/'+entry.key+'.webp',imageUrl:'/media/products/'+uid(4,index),published:true,sortOrder:index,
+    id:uid(4,index),name:entry.name,price:entry.price,stock:null,imagePath:'fixture/'+entry.key+'.webp',imageUrl:'/media/products/'+uid(4,index),published:true,sortOrder:index,
   }));
   const examples: [number,number,number,number,string][] = [
     [0,0,1,85,'Venta de Kioto en flor'],[0,5,0,32.50,'Compra de cintas de satén'],
@@ -31,7 +31,7 @@ function initialState(): DemoState {
   return {products, settings:{...defaultSettings,whatsapp:'51900000000'}, transactions:examples.map(([offset,category,method,amount,description],index)=>({
     id:uid(5,index), date:offsetDate(localDate(),-offset), time:'12:30', amount,
     type:demoCategories[category].type, categoryId:demoCategories[category].id, paymentId:demoMethods[method].id,
-    description, productId:null, quantity:null, notes:'',attachment:null,
+    description, productId:null, quantity:null, unitPrice:null, notes:'',attachment:null,
   }))};
 }
 export class DemoStore {
@@ -41,6 +41,9 @@ export class DemoStore {
   constructor() {
     mkdirSync(directory,{recursive:true});
     this.state = existsSync(this.file) ? JSON.parse(readFileSync(this.file,'utf8')) as DemoState : initialState();
+    this.state.settings.tiktok ??= '';
+    this.state.settings.whatsappMessage=this.state.settings.whatsappMessage.replace(/Estaci[oó]n D['’]delirious/gi,brand);
+    for(const movement of this.state.transactions)movement.unitPrice ??= null;
     if (!existsSync(this.file)) this.edit(()=>undefined);
   }
   get current() { return this.state; }

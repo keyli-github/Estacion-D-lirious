@@ -2,24 +2,28 @@
 
 ## Revisado
 
-- TypeScript y compilación de `packages/shared` y NestJS con las dependencias disponibles en la caché.
+- Instalación con pnpm, compilación de Next.js y NestJS, y verificación de TypeScript en el monorepo.
 - ESLint del código fuente del monorepo.
 - Ocho pruebas automatizadas. Verificaron la API local, la protección de acceso y de comprobantes, los ramos, la publicación de imágenes, las exportaciones PDF y Excel, los importes, la zona horaria, los periodos y la construcción de enlaces a WhatsApp.
 - SQL ejecutado dos veces en PostgreSQL embebido. Se comprobó que las políticas filtran productos y datos financieros, que la configuración comercial persiste, que se registran cambios en auditoría y que los comprobantes se vinculan a los movimientos.
 - Arranque en modo producción con `DEMO_MODE=true`. NestJS rechazó esa configuración.
 - Playwright con Chromium en escritorio a 1440 px y móvil a 393 px. Se comprobaron el menú, las anclas, la galería, las flechas, el teclado, el autoplay, la pausa, el deslizamiento táctil, el enlace de WhatsApp y el acceso a las rutas administrativas. La revisión visual corrigió el desbordamiento móvil y ajustó la proporción del hero.
+- Las ocho pruebas de Playwright pasaron. La suite cubre también el dashboard, los filtros, el registro de movimientos sin cantidad, los comprobantes, las exportaciones y la administración del catálogo y del contacto.
 
 ## Capturas
 
-Las capturas de esta entrega usan las fuentes de respaldo del CSS porque Fontsource no estaba en la caché del entorno. Al instalar todas las dependencias, el sitio usa Cormorant Garamond, Italianno y DM Sans, y el panel usa Inter.
+Las capturas del acceso a administración son las de la entrega inicial y usan las fuentes de respaldo. Las capturas de la landing y del panel se tomaron con las fuentes del proyecto y datos de demostración.
 
 | Vista | Escritorio | Móvil |
 | --- | --- | --- |
 | Landing | [Captura](capturas/landing-escritorio.png) | [Captura](capturas/landing-movil.png) |
 | Acceso a administración | [Captura](capturas/acceso-escritorio.png) | [Captura](capturas/acceso-movil.png) |
+| Dashboard | [Captura](capturas/dashboard-escritorio.png) | [Captura](capturas/dashboard-movil.png) |
+| Ingresos y gastos | [Captura](capturas/movimientos-escritorio.png) | [Captura](capturas/movimientos-movil.png) |
+| Ramos del carrusel | [Captura](capturas/ramos-escritorio.png) | [Captura](capturas/ramos-movil.png) |
 
-## Pendiente de validar
+## Conexión real a Supabase
 
-El entorno rechazó el acceso a npm. La instalación completa con pnpm, la verificación completa de tipos y compilación de Next.js, y las pruebas y capturas del panel autenticado requieren una instalación con acceso al registro. La caché local no contenía React Hook Form, sus resolvers, Recharts ni las fuentes. El proyecto incluye la suite integral de Playwright para ejecutar esa validación.
+La CLI quedó enlazada al proyecto configurado. La migración `202612080001_initial.sql` se aplicó al remoto y se comprobaron los tres buckets. La API y la landing compilada sirvieron seis ramos y sus imágenes desde Supabase. El acceso público a los movimientos financieros fue rechazado y el registro de movimientos quedó vacío. Las claves se guardaron en los archivos locales ignorados por Git.
 
-No se usaron credenciales de un proyecto Supabase. Quedan por verificar Supabase Auth, los buckets y las políticas en tu proyecto, y los despliegues en Vercel y Railway o Render. Se recibieron las referencias de landing e identidad. El panel sigue las especificaciones textuales.
+El inicio de sesión real del panel requiere crear y asignar el primer administrador. Queda configurar el número comercial de WhatsApp desde el panel. Se recibieron las referencias de landing e identidad y el panel sigue las especificaciones textuales.

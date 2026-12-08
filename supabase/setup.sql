@@ -267,3 +267,173 @@ on conflict(type,name) do nothing;
 insert into public.payment_methods(name,sort_order) values ('Efectivo',0),('Yape',1),('Plin',2),
   ('Transferencia bancaria',3),('Otros',4) on conflict(name) do nothing;
 commit;
+
+begin;
+
+alter table public.products
+  add column if not exists stock integer check (stock between 0 and 999999);
+
+create or replace function public.save_product(
+  p_id uuid,p_create boolean,p_name text,p_price numeric,p_published boolean,
+  p_path text,p_stock integer,p_set_stock boolean
+) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare old_path text; saved public.products;
+begin
+  if not public.is_admin() then raise insufficient_privilege; end if;
+  perform pg_advisory_xact_lock(853911);
+  if p_path is not null and not exists (
+    select 1 from storage.objects
+    where bucket_id='products' and name=p_path and name like p_id::text || '/%'
+  ) then
+    raise exception 'Invalid media path';
+  end if;
+  if p_create then
+    insert into public.products(id,name,price,published,image_path,sort_order,stock)
+    values(p_id,p_name,p_price,p_published,p_path,
+      (select coalesce(max(sort_order),-1)+1 from public.products),
+      case when p_set_stock then p_stock end)
+    returning * into saved;
+  else
+    select image_path into strict old_path from public.products where id=p_id for update;
+    update public.products set name=p_name,price=p_price,published=p_published,
+      image_path=coalesce(p_path,image_path),
+      stock=case when p_set_stock then p_stock else stock end
+    where id=p_id returning * into saved;
+  end if;
+  return jsonb_build_object(
+    'old_path',case when p_path is not null and p_path is distinct from old_path then old_path end,
+    'product',to_jsonb(saved));
+end;
+$$;
+revoke all on function public.save_product(uuid,boolean,text,numeric,boolean,text,integer,boolean) from public,anon,authenticated;
+grant execute on function public.save_product(uuid,boolean,text,numeric,boolean,text,integer,boolean) to authenticated;
+
+create or replace function public.save_product(p_id uuid,p_create boolean,p_name text,p_price numeric,p_published boolean,p_path text)
+returns jsonb
+language sql set search_path='' as $$
+  select public.save_product(p_id,p_create,p_name,p_price,p_published,p_path,null,false) - 'product';
+$$;
+
+-- Rows are read through the public catalog after notification so private fields and drafts stay out of broadcasts.
+create or replace function public.notify_catalog_change() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+  if to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null then
+    perform realtime.send('{}'::jsonb,'updated','estacion-catalog',false);
+  end if;
+  return null;
+end;
+$$;
+revoke all on function public.notify_catalog_change() from public,anon,authenticated;
+
+drop trigger if exists notify_catalog_change on public.products;
+create trigger notify_catalog_change after insert or update or delete on public.products
+for each statement execute function public.notify_catalog_change();
+
+drop trigger if exists notify_catalog_change on public.business_settings;
+create trigger notify_catalog_change after update on public.business_settings
+for each statement execute function public.notify_catalog_change();
+
+commit;
+
+alter table public.business_settings
+  add column if not exists tiktok text not null default ''
+    check(tiktok='' or (char_length(tiktok)<=300 and tiktok ~* '^https://([a-z0-9-]+[.])*tiktok[.]com(:[0-9]{1,5})?([/?#]|$)'));
+
+-- Retain the legacy field for existing installations while excluding it from the API.
+revoke select on public.business_settings from anon, authenticated;
+grant select(id,phone,whatsapp,instagram,tiktok,city,address,whatsapp_message,created_at,updated_at)
+  on public.business_settings to anon, authenticated;
+revoke update(facebook) on public.business_settings from authenticated;
+grant update(tiktok) on public.business_settings to authenticated;
+
+-- Return the committed catalog order from the same operation that saves it.
+create or replace function public.reorder_catalog_products(p_ids uuid[]) returns jsonb
+language plpgsql security invoker set search_path='' as $$
+begin
+  perform public.reorder_products(p_ids);
+  return (select coalesce(jsonb_agg(p order by p.sort_order,p.id),'[]'::jsonb) from public.products as p);
+end;
+$$;
+
+revoke all on function public.reorder_catalog_products(uuid[]) from public, anon;
+grant execute on function public.reorder_catalog_products(uuid[]) to authenticated;
+
+alter table public.financial_transactions
+  alter column payment_method_id drop not null,
+  add column if not exists unit_price numeric(12,2) check(unit_price>0 and unit_price<>'NaN'::numeric);
+
+alter table public.financial_transactions drop constraint if exists income_requires_payment_method;
+alter table public.financial_transactions add constraint income_requires_payment_method
+  check(type<>'income' or payment_method_id is not null);
+
+create or replace function public.save_transaction(p_id uuid,p_create boolean,p_doc jsonb,p_receipt jsonb) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare
+  old_path text;
+  fields public.financial_transactions;
+  previous public.financial_transactions;
+  bouquet public.products;
+  use_catalog boolean := coalesce(p_doc->>'pricing','manual')='catalog';
+begin
+  if not public.is_admin() then raise insufficient_privilege; end if;
+  if not p_create then
+    select * into strict previous from public.financial_transactions where id=p_id for update;
+  end if;
+
+  fields=jsonb_populate_record(null::public.financial_transactions,jsonb_build_object(
+    'type',p_doc->>'type','transaction_date',p_doc->>'date','amount',p_doc->>'amount',
+    'category_id',p_doc->>'categoryId','description',btrim(p_doc->>'description'),'payment_method_id',p_doc->>'paymentId',
+    'product_id',p_doc->>'productId','quantity',p_doc->>'quantity','notes',coalesce(p_doc->>'notes','')));
+
+  if fields.type='expense' then
+    if p_receipt is not null or use_catalog then raise check_violation; end if;
+    -- Keep details already present on historical expenses when editing their visible fields.
+    fields.payment_method_id=case when previous.type='expense' then previous.payment_method_id end;
+    fields.product_id=case when previous.type='expense' then previous.product_id end;
+    fields.quantity=case when previous.type='expense' then previous.quantity end;
+  elsif use_catalog then
+    if fields.quantity is null or fields.quantity not between 1 and 999999 or not exists(
+      select 1 from public.financial_categories where id=fields.category_id and type='income' and name='Venta de ramos'
+    ) then raise check_violation; end if;
+    select * into strict bouquet from public.products where id=fields.product_id;
+    fields.unit_price=case when previous.product_id=fields.product_id then coalesce(previous.unit_price,bouquet.price) else bouquet.price end;
+    if p_doc->>'expectedUnitPrice' is not null and fields.unit_price<>(p_doc->>'expectedUnitPrice')::numeric then
+      raise exception 'catalog_price_changed';
+    end if;
+    fields.amount=fields.unit_price*fields.quantity;
+    fields.description=coalesce(nullif(fields.description,''),'Venta de '||bouquet.name);
+  elsif previous.unit_price is not null and previous.product_id is null and fields.product_id is null
+    and previous.amount=fields.amount and previous.quantity is not distinct from fields.quantity then
+    fields.unit_price=previous.unit_price;
+  end if;
+
+  if p_create then
+    insert into public.financial_transactions(id,type,transaction_date,transaction_time,amount,category_id,description,payment_method_id,product_id,quantity,notes,unit_price)
+      values(p_id,fields.type,fields.transaction_date,date_trunc('second',clock_timestamp() at time zone 'America/Lima')::time,
+        fields.amount,fields.category_id,fields.description,fields.payment_method_id,fields.product_id,fields.quantity,fields.notes,fields.unit_price);
+  else
+    update public.financial_transactions set type=fields.type,transaction_date=fields.transaction_date,
+      amount=fields.amount,category_id=fields.category_id,description=fields.description,payment_method_id=fields.payment_method_id,
+      product_id=fields.product_id,quantity=fields.quantity,notes=fields.notes,unit_price=fields.unit_price where id=p_id;
+  end if;
+
+  if fields.type='income' and (p_receipt is not null or coalesce((p_doc->>'removeAttachment')::boolean,false)) then
+    delete from public.transaction_attachments where transaction_id=p_id returning object_path into old_path;
+  end if;
+  if p_receipt is not null then
+    if not exists(select 1 from storage.objects where bucket_id='receipts' and name=p_receipt->>'path') then raise exception 'Invalid receipt path'; end if;
+    insert into public.transaction_attachments(id,transaction_id,object_path,file_name,mime_type)
+      values((p_receipt->>'id')::uuid,p_id,p_receipt->>'path',p_receipt->>'name',p_receipt->>'mime');
+  end if;
+  return jsonb_build_object('old_path',old_path);
+end;
+$$;
+
+alter table public.business_settings alter column whatsapp_message
+  set default '¡Hola, Estacion D''lirious! Quisiera consultar por un ramo y las opciones de entrega.';
+
+update public.business_settings
+set whatsapp_message=regexp_replace(whatsapp_message, 'Estaci[oó]n D[''’]delirious', 'Estacion D''lirious', 'gi')
+where whatsapp_message ~* 'Estaci[oó]n D[''’]delirious';

@@ -10,7 +10,7 @@ export const demoCookie = 'estacion-demo';
 export async function api(path:string, init?:RequestInit) {
   return fetch(apiUrl + path, { ...init, cache:'no-store' });
 }
-export async function catalog():Promise<Catalog> {
+export async function readCatalog():Promise<Catalog|null> {
   try {
     const response=await api('/catalog',{signal:AbortSignal.timeout(4500)});
     if (response.ok) {
@@ -18,7 +18,10 @@ export async function catalog():Promise<Catalog> {
       if (!data.demo || process.env.NODE_ENV!=='production') return data;
     }
   } catch { /* The page remains readable if the catalog service is temporarily unavailable. */ }
-  return {products:[],settings:defaultSettings,demo:false};
+  return null;
+}
+export async function catalog():Promise<Catalog> {
+  return await readCatalog()??{products:[],settings:defaultSettings,demo:false};
 }
 export async function authClient() {
   const url=process.env.NEXT_PUBLIC_SUPABASE_URL, key=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;

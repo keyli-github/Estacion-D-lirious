@@ -12,7 +12,12 @@ const receipt='40000000-0000-4000-8000-000000000001';
 
 test('SQL reinstalable, roles, publicación, ventas, adjuntos y auditoría',async()=>{
   const sql=await readFile('supabase/setup.sql','utf8');
-  assert.equal(sql,await readFile('supabase/migrations/202612080001_initial.sql','utf8'));
+  const initial=await readFile('supabase/migrations/202612080001_initial.sql','utf8');
+  const stockMigration=await readFile('supabase/migrations/202612080002_catalog_stock.sql','utf8');
+  const socialMigration=await readFile('supabase/migrations/202612080003_social_channels.sql','utf8');
+  const movementMigration=await readFile('supabase/migrations/202612080004_movement_forms.sql','utf8');
+  const brandMigration=await readFile('supabase/migrations/202612080005_brand_name.sql','utf8');
+  assert.equal(sql,[initial,stockMigration,socialMigration,movementMigration,brandMigration].join('\n'));
   const db=new PGlite({extensions:{pg_trgm}});
   try {
     await db.exec(`
@@ -28,19 +33,23 @@ test('SQL reinstalable, roles, publicación, ventas, adjuntos y auditoría',asyn
       grant select on storage.objects to anon,authenticated;
     `);
     await db.exec(sql);
+    assert.match(String((await db.query('select whatsapp_message from public.business_settings')).rows[0].whatsapp_message),/Estacion D'lirious/);
     await db.exec(`
       insert into auth.users values ('${admin}'),('${guest}');
       insert into public.profiles(id,role) values ('${admin}','admin'),('${guest}','viewer');
       insert into public.products(id,name,price,image_path,published,sort_order) values
         ('${published}','Visible',85,'seed/kioto.webp',true,0),('${hidden}','Oculto',90,'seed/abril.webp',false,1);
       insert into storage.objects(bucket_id,name) values('receipts','${sale}/${receipt}');
-      update public.business_settings set city='Laredo';
+      update public.business_settings set city='Laredo',tiktok='https://www.tiktok.com/@estacion',whatsapp_message='Hola, Estación D’delirious. Quiero coordinar la entrega.';
     `);
     await db.exec(sql);
     assert.equal((await db.query('select city from public.business_settings')).rows[0].city,'Laredo');
+    assert.equal((await db.query('select whatsapp_message from public.business_settings')).rows[0].whatsapp_message,"Hola, Estacion D'lirious. Quiero coordinar la entrega.");
     assert.equal(Number((await db.query('select count(*) as n from public.financial_categories')).rows[0].n),15);
     assert.equal(Number((await db.query('select count(*) as n from public.financial_transactions')).rows[0].n),0);
     await db.exec('set role anon');
+    assert.deepEqual((await db.query('select instagram,tiktok from public.business_settings')).rows,[{instagram:'',tiktok:'https://www.tiktok.com/@estacion'}]);
+    await assert.rejects(()=>db.query('select facebook from public.business_settings'));
     assert.deepEqual((await db.query('select id from public.products')).rows,[{id:published}]);
     assert.equal((await db.query('select name from storage.objects')).rows.length,0);
     await assert.rejects(()=>db.query('select * from public.financial_transactions'));
@@ -48,8 +57,19 @@ test('SQL reinstalable, roles, publicación, ventas, adjuntos y auditoría',asyn
     assert.deepEqual((await db.query('select id from public.products')).rows,[{id:published}]);
     assert.equal((await db.query('select * from public.financial_transactions')).rows.length,0);
     await assert.rejects(()=>db.query('select public.delete_product($1)',[published]));
+    await assert.rejects(()=>db.query('select public.reorder_catalog_products($1::uuid[])',[[hidden,published]]));
     await db.exec(`select set_config('request.jwt.claim.sub','${admin}',false)`);
+    await assert.rejects(()=>db.query('update public.business_settings set tiktok=$1',['https://tiktok.com.ejemplo.com/@estacion']));
+    await db.query('update public.business_settings set tiktok=$1',['https://vm.tiktok.com/ejemplo']);
     assert.equal((await db.query('select id from public.products')).rows.length,2);
+    assert.equal((await db.query('select stock from public.products where id=$1',[published])).rows[0].stock,null);
+    const saveStock='select public.save_product($1,false,$2,$3,true,null,$4,true) as saved';
+    await assert.rejects(()=>db.query(saveStock,[published,'Visible',85,-1]));
+    await db.query(saveStock,[published,'Visible',85,4]);
+    await db.query('select public.save_product($1,false,$2,$3,true,null)',[published,'Visible',86]);
+    assert.equal((await db.query('select stock from public.products where id=$1',[published])).rows[0].stock,4);
+    await db.query(saveStock,[published,'Visible',86,0]);
+    assert.equal((await db.query('select stock from public.products where id=$1',[published])).rows[0].stock,0);
     const category=(await db.query('select id from public.financial_categories where name =$1',['Adelantos'])).rows[0].id;
     const method=(await db.query('select id from public.payment_methods where name =$1',['Yape'])).rows[0].id;
     const input={type:'income',date:'2026-12-08',time:'10:00',amount:42.5,categoryId:category,description:'Adelanto',paymentId:method,productId:published,quantity:1,notes:''};
@@ -60,7 +80,32 @@ test('SQL reinstalable, roles, publicación, ventas, adjuntos y auditoría',asyn
     assert.equal(Number(summary.rows[0].count),1);
     await assert.rejects(()=>db.query('select public.save_transaction($1,false,$2,null)',[sale,JSON.stringify({...input,amount:-1})]));
     await assert.rejects(()=>db.query('select public.save_transaction($1,false,$2,null)',[sale,JSON.stringify({...input,type:'expense'})]));
-    await db.query('select public.reorder_products($1::uuid[])',[[hidden,published]]);
+    const expenseId='30000000-0000-4000-8000-000000000002';
+    const expenseCategory=(await db.query('select id from public.financial_categories where name=$1',['Cintas de satén'])).rows[0].id;
+    const expense={...input,date:'2026-12-09',type:'expense',categoryId:expenseCategory,description:'Compra de cintas',amount:18.50};
+    await assert.rejects(()=>db.query('select public.save_transaction($1,true,$2,$3)',[expenseId,JSON.stringify(expense),JSON.stringify(attach)]));
+    await db.query('select public.save_transaction($1,true,$2,null)',[expenseId,JSON.stringify(expense)]);
+    const expenseFields=(await db.query('select payment_method_id,product_id,quantity,unit_price from public.financial_transactions where id=$1',[expenseId])).rows[0];
+    assert.deepEqual(expenseFields,{payment_method_id:null,product_id:null,quantity:null,unit_price:null});
+    const catalogId='30000000-0000-4000-8000-000000000003';
+    const salesCategory=(await db.query('select id from public.financial_categories where name=$1',['Venta de ramos'])).rows[0].id;
+    const catalogSale={...input,date:'2026-12-09',categoryId:salesCategory,pricing:'catalog',description:'',amount:1,quantity:3,expectedUnitPrice:86};
+    const saveMovement='select public.save_transaction($1,$2,$3,null)';
+    await assert.rejects(()=>db.query(saveMovement,[catalogId,true,JSON.stringify({...catalogSale,expectedUnitPrice:85})]),/catalog_price_changed/);
+    await db.query(saveMovement,[catalogId,true,JSON.stringify(catalogSale)]);
+    const readSale=()=>db.query('select amount,unit_price,description,transaction_time from public.financial_transactions where id=$1',[catalogId]);
+    const stored=(await readSale()).rows[0];
+    assert.equal(Number(stored.amount),258);
+    assert.equal(Number(stored.unit_price),86);
+    assert.equal(stored.description,'Venta de Visible');
+    await db.query(saveStock,[published,'Visible',120,4]);
+    await db.query(saveMovement,[catalogId,false,JSON.stringify({...catalogSale,time:'00:00',quantity:2})]);
+    const revised=(await readSale()).rows[0];
+    assert.equal(Number(revised.amount),172);
+    assert.equal(Number(revised.unit_price),86);
+    assert.equal(revised.transaction_time,stored.transaction_time);
+    const reordered=await db.query<{items:{id:string;sort_order:number}[]}>('select public.reorder_catalog_products($1::uuid[]) as items',[[hidden,published]]);
+    assert.deepEqual(reordered.rows[0].items.map(({id,sort_order})=>[id,sort_order]),[[hidden,0],[published,1]]);
     assert.deepEqual((await db.query('select id from public.products order by sort_order')).rows,[{id:hidden},{id:published}]);
     assert.equal((await db.query('select id from public.transaction_attachments')).rows.length,1);
     await db.query('select public.delete_transaction($1)',[sale]);

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useActionState, useEffect, useState } from 'react';
 import { ArrowUpRight, ContactRound, Flower2, LayoutDashboard, LogOut, Menu, ReceiptText, X } from 'lucide-react';
+import { brand } from '@estacion/shared';
 import { login, loginDemo, logout } from '@/app/admin/actions';
 import { ToastProvider } from './ui';
 
@@ -14,7 +15,7 @@ const menu=[
   {href:'/admin/contacto',label:'Contacto y redes',icon:ContactRound},
 ];
 function Brand() {
-  return <span className="admin-brand"><Image src="/images/logo.webp" alt="" width={42} height={42} unoptimized/><span><strong>Estación D’delirious</strong><small>Administración</small></span></span>;
+  return <span className="admin-brand"><Image src="/images/logo.webp" alt="" width={42} height={42} unoptimized/><span><strong>{brand}</strong><small>Administración</small></span></span>;
 }
 export function Login({demo}:{demo:boolean}) {
   const [error, submit, pending]=useActionState(login,'');
@@ -51,16 +52,13 @@ export function Shell({children,demo}:{children:React.ReactNode;demo:boolean}) {
         {menu.map(({href,label,icon:Icon})=><Link key={href} href={href} aria-current={path===href?'page':undefined} onClick={()=>setOpen(false)}><Icon size={19}/>{label}</Link>)}
       </nav>
       <div className="side-bottom">
+        {demo&&<span className="demo-badge">Modo demostración</span>}
         <Link href="/"><ArrowUpRight size={18}/>Ver sitio web</Link>
         <form action={logout}><button><LogOut size={18}/>Cerrar sesión</button></form>
       </div>
     </aside>
     <div className="admin-main">
-      <header className="admin-topbar">
-        <button type="button" className="icon-button mobile-admin-menu" aria-expanded={open} aria-controls="admin-sidebar" aria-label={open?'Cerrar menú':'Abrir menú'} onClick={()=>setOpen(!open)}>{open?<X size={21}/>:<Menu size={21}/>}</button>
-        <span className="admin-breadcrumb">Administración <span>/</span> {menu.find(item=>item.href===path)?.label}</span>
-        <div className="admin-user">{demo&&<span className="demo-badge">Modo demostración</span>}<span className="admin-avatar" aria-label="Administrador">ED</span></div>
-      </header>
+      <button type="button" className="icon-button mobile-admin-menu" aria-expanded={open} aria-controls="admin-sidebar" aria-label={open?'Cerrar navegación del panel':'Abrir menú'} onClick={()=>setOpen(!open)}>{open?<X size={21}/>:<Menu size={21}/>}</button>
       <main className="admin-content">{children}</main>
     </div>
   </div></ToastProvider>;

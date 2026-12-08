@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Globe2, MapPin, Phone, Save } from 'lucide-react';
 import type { BusinessSettings } from '@estacion/types';
 import { settingsSchema } from '@estacion/shared';
+import { announceCatalogChange } from '@/lib/catalog-events';
 import { Failure, Field, Loading, PageHeading, errorMessage, sendJson, useQuery, useToast } from './ui';
 function SettingsForm({settings}:{settings:BusinessSettings}) {
   const {register,handleSubmit,reset,formState:{errors,isSubmitting,isDirty}}=useForm<BusinessSettings>({resolver:zodResolver(settingsSchema),defaultValues:settings});
@@ -12,7 +13,7 @@ function SettingsForm({settings}:{settings:BusinessSettings}) {
   const notify=useToast();
   async function save(fields:BusinessSettings) {
     setError('');
-    try {const saved=await sendJson<BusinessSettings>('settings',fields);reset(saved);notify('Información comercial actualizada.');}
+    try {const saved=await sendJson<BusinessSettings>('settings',fields);reset(saved);announceCatalogChange();notify('Información comercial actualizada.');}
     catch(error){setError(errorMessage(error));}
   }
   return <form className="settings-form" onSubmit={handleSubmit(save)}>
@@ -22,8 +23,8 @@ function SettingsForm({settings}:{settings:BusinessSettings}) {
       <Field label="Mensaje predeterminado de WhatsApp" wide error={errors.whatsappMessage?.message}><textarea rows={3} maxLength={800} {...register('whatsappMessage')}/></Field>
     </div></section>
     <section className="panel settings-section"><h2><Globe2 size={19}/>Redes sociales</h2><div className="form-grid">
-      <Field label="Facebook" error={errors.facebook?.message}><input type="url" maxLength={300} placeholder="https://www.facebook.com/…" {...register('facebook')}/></Field>
       <Field label="Instagram" error={errors.instagram?.message}><input type="url" maxLength={300} placeholder="https://www.instagram.com/…" {...register('instagram')}/></Field>
+      <Field label="TikTok" error={errors.tiktok?.message}><input type="url" maxLength={300} placeholder="https://www.tiktok.com/@usuario" {...register('tiktok')}/></Field>
     </div></section>
     <section className="panel settings-section"><h2><MapPin size={19}/>Ubicación</h2><div className="form-grid">
       <Field label="Ciudad" error={errors.city?.message}><input required maxLength={100} {...register('city')}/></Field>

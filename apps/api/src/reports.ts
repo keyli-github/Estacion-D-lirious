@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { renderPdf, wrapLine, type Line } from './pdf';
 import type { Category, PaymentMethod, Transaction } from '@estacion/types';
-import { money, totals } from '@estacion/shared';
+import { brand, money, totals } from '@estacion/shared';
 
 export async function makeReport(items:Transaction[], categories:Category[], methods:PaymentMethod[], format:'xlsx'|'pdf') {
   const headers = ['Fecha','Hora','Tipo','Categoría','Descripción','Método','Importe (PEN)'];
@@ -25,7 +25,7 @@ export async function makeReport(items:Transaction[], categories:Category[], met
     for(let i=1;i<=3;i++) overview.getCell('B'+i).numFmt='"S/ " #,##0.00';
     return Buffer.from(await workbook.xlsx.writeBuffer());
   }
-  const headersPdf:Line[]=[{text:'Reporte de movimientos',bold:true,size:22},{text:'Estación D’delirious'},
+  const headersPdf:Line[]=[{text:'Reporte de movimientos',bold:true,size:22},{text:brand},
     {text:'Ingresos: '+money(summary.income)+'   Gastos: '+money(summary.expense)+'   Saldo: '+money(summary.net)},
     {text:''}];
   const pages=[headersPdf.slice()];
